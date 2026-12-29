@@ -3,6 +3,8 @@ name: Xcode - Build
 on:
   push:
   pull_request:
+  repository_dispatch:
+    types: [verify-ssd-nightly]
   workflow_dispatch:
     inputs:
       release__nightly:
@@ -13,6 +15,8 @@ on:
 
 permissions:
   contents: write
+  actions: read
+  checks: read
 
 concurrency:
   group: livecontainer-build
@@ -20,8 +24,8 @@ concurrency:
 
 jobs:
   build:
-    name: Build using Xcode 27
-    runs-on: xcode-27
+    name: ${{ github.event_name == 'repository_dispatch' && 'Verify SSD Xcode 27 packages' || 'Build using Xcode 27' }}
+    runs-on: ${{ github.event_name == 'repository_dispatch' && 'macos-26-intel' || 'xcode-27' }}
 
     env:
       scheme: LiveContainer
@@ -43,9 +47,11 @@ jobs:
       - name: Check distribution and update rules
         run: |
           python3 -B scripts/test-release.py
+          python3 -B scripts/test-recovery.py
           bash -n .github/build_github.sh
 
       - name: Show Xcode version
+        if: github.event_name != 'repository_dispatch'
         run: |
           xcodebuild -version
           xcode-select -p
@@ -65,6 +71,7 @@ jobs:
           echo "scheme=$scheme" >> "$GITHUB_OUTPUT"
 
       - name: Set filetype_parameter
+        if: github.event_name != 'repository_dispatch'
         id: filetype_parameter
         run: |
           if ls -A | grep -qi '\.xcworkspace$'; then
@@ -76,6 +83,7 @@ jobs:
           echo "filetype_parameter=$filetype_parameter" >> "$GITHUB_OUTPUT"
 
       - name: Set file_to_build
+        if: github.event_name != 'repository_dispatch'
         id: file_to_build
         run: |
           file_to_build=$(ls -A | grep -i '\.xcworkspace$' || ls -A | grep -i '\.xcodeproj$')
@@ -84,6 +92,7 @@ jobs:
           echo "file_to_build=$file_to_build" >> "$GITHUB_OUTPUT"
 
       - name: Archive
+        if: github.event_name != 'repository_dispatch'
         shell: bash
         env:
           scheme: ${{ steps.scheme.outputs.scheme }}
@@ -99,18 +108,30 @@ jobs:
             -configuration Release
 
       - name: Tar Build Artifact
+        if: github.event_name != 'repository_dispatch'
         run: |
           tar -cvf "$archive_path.xcarchive.tar" "$archive_path.xcarchive"
 
       - name: Upload Build Artifact
+        if: github.event_name != 'repository_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.archive_path }}.xcarchive.tar
           path: ${{ env.archive_path }}.xcarchive.tar
 
       - name: Create IPA
+        if: github.event_name != 'repository_dispatch'
         run: |
           bash .github/build_github.sh
+
+      - name: Verify the owner-reviewed SSD packages
+        id: restore
+        if: github.event_name == 'repository_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          command -v ldid >/dev/null || env -u GITHUB_TOKEN brew install ldid
+          python3 -B .github/recover_nightly.py
 
       - name: Get IPA version
         id: version
@@ -154,17 +175,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           IS_NIGHTLY: ${{ steps.release.outputs.nightly }}
-          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_SHA: ${{ steps.restore.outputs.revision || github.sha }}
           WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 -B .github/update_json.py --repository "$GITHUB_REPOSITORY"
 
       - name: Preserve build receipt and staged sources
         uses: actions/upload-artifact@v7
         with:
-          name: distribution-${{ github.sha }}
+          name: distribution-${{ steps.restore.outputs.revision || github.sha }}
           if-no-files-found: error
           path: |
             tmp/receipt.json
+            tmp/recovery.json
             tmp/release.md
             tmp/sources/*.json
 
@@ -183,11 +205,11 @@ jobs:
           path: ${{ env.scheme }}+SideStore.ipa
 
       - name: Create or update GitHub Release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.event_name != 'repository_dispatch' || github.event.client_payload.publish == true)
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release.outputs.tag }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ steps.restore.outputs.revision || github.sha }}
           name: ${{ steps.release.outputs.name }}
           body_path: tmp/release.md
           draft: false
@@ -199,13 +221,13 @@ jobs:
             ${{ env.scheme }}+SideStore.ipa
 
       - name: Verify published IPA digests before updating 1.0
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.event_name != 'repository_dispatch' || github.event.client_payload.publish == true)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 -B .github/update_json.py --repository "$GITHUB_REPOSITORY" --verify packages
 
       - name: Update 1.0 AltStore source release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.event_name != 'repository_dispatch' || github.event.client_payload.publish == true)
         uses: softprops/action-gh-release@v3
         with:
           tag_name: "1.0"
@@ -221,7 +243,7 @@ jobs:
             tmp/sources/apps_standalone.json
 
       - name: Verify published AltSources
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.event_name != 'repository_dispatch' || github.event.client_payload.publish == true)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 -B .github/update_json.py --repository "$GITHUB_REPOSITORY" --verify sources
