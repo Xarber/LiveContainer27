@@ -1,522 +1,164 @@
+"""Generate sources from verified IPA files. Never read history back from 1.0."""
 import argparse
-import json
-import os
-import re
-import urllib.error
-import urllib.request
 from copy import deepcopy
 from datetime import datetime, timezone
-
-
-JSON_FILE = ".github/apps.json"
-STATE_RELEASE_TAG = "1.0"
-
-LIVE_CONTAINER_APP_ID = "com.kdt.livecontainer"
-DEFAULT_APP_NAME = "LiveContainer + SideStore"
-
-SIDESTORE_ASSET = "LiveContainer+SideStore.ipa"
-STANDALONE_ASSET = "LiveContainer.ipa"
-
-CHANNELS = (
-    "stable",
-    "nightly",
-    "stable-standalone",
-    "nightly-standalone",
-)
-
-
-def parse_arguments():
-    parser = argparse.ArgumentParser(
-        description="Update the LiveContainer AltStore source."
-    )
-    parser.add_argument(
-        "--repository",
-        required=True,
-        help="GitHub repository in owner/name format.",
-    )
-    return parser.parse_args()
-
-
-ARGS = parse_arguments()
-
-REPOSITORY = ARGS.repository
-RELEASE_TAG = os.environ.get("RELEASE_TAG", "")
-IS_NIGHTLY = (
-    os.environ.get("IS_NIGHTLY", "true").strip().lower() != "false"
-)
-COMMIT_SHA = os.environ.get("COMMIT_SHA", "")
-COMMIT_MESSAGE = os.environ.get("COMMIT_MESSAGE", "").strip()
-WORKFLOW_URL = os.environ.get("WORKFLOW_URL", "")
-
-
-def github_headers():
-    token = os.environ.get("GITHUB_TOKEN")
-
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "LiveContainer-AltStore-Updater",
-    }
-
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-
-    return headers
-
-
-def github_api_get(url):
-    request = urllib.request.Request(
-        url,
-        headers=github_headers(),
-        method="GET",
-    )
-
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
-        body = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(
-            f"GitHub API request failed with HTTP {error.code}: {body}"
-        ) from error
-    except urllib.error.URLError as error:
-        raise RuntimeError(
-            f"Unable to connect to GitHub API: {error}"
-        ) from error
-
-
-def github_download(url):
-    request = urllib.request.Request(
-        url,
-        headers=github_headers(),
-        method="GET",
-    )
-
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return response.read()
-    except urllib.error.HTTPError as error:
-        body = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(
-            f"GitHub download failed with HTTP {error.code}: {body}"
-        ) from error
-    except urllib.error.URLError as error:
-        raise RuntimeError(
-            f"Unable to download from GitHub: {error}"
-        ) from error
-
-
-def prepare_description(text):
-    if not text:
-        return ""
-
-    text = re.sub(
-        r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
-        r"\2",
-        text,
-    )
-    text = re.sub(r"<[^<]+?>", "", text)
-    text = re.sub(r"#{1,6}\s?", "", text)
-    text = re.sub(r"\*{2}", "", text)
-    text = re.sub(r"(?<=\r|\n)-", "•", text)
-    text = re.sub(r"`", '"', text)
-    text = re.sub(r"\r\n\r\n", "\r\n", text)
-
-    return text.strip()
-
-
-def load_base_json():
-    with open(JSON_FILE, "r", encoding="utf-8") as file:
-        data = json.load(file)
-
-    if not isinstance(data, dict):
-        raise RuntimeError(
-            f"{JSON_FILE} must contain a JSON object at the root."
-        )
-
-    return data
-
-
-def load_persistent_json():
-    release_url = (
-        f"https://api.github.com/repos/{REPOSITORY}/releases/tags/"
-        f"{STATE_RELEASE_TAG}"
-    )
-
-    try:
-        release = github_api_get(release_url)
-    except RuntimeError as error:
-        if "HTTP 404" in str(error):
-            print("No existing 1.0 release found.")
-            return None
-        raise
-
-    for asset in release.get("assets", []):
-        if asset.get("name") != "apps.json":
-            continue
-
-        download_url = asset.get("browser_download_url")
-        if not download_url:
-            raise RuntimeError(
-                "The existing 1.0 release contains apps.json "
-                "but has no download URL."
-            )
-
-        print("Loading current release state from 1.0.")
-        raw_data = github_download(download_url)
-
-        try:
-            data = json.loads(raw_data.decode("utf-8"))
-        except json.JSONDecodeError as error:
-            raise RuntimeError(
-                "The apps.json asset in the 1.0 release is not valid JSON."
-            ) from error
-
-        if not isinstance(data, dict):
-            raise RuntimeError(
-                "The apps.json asset in the 1.0 release "
-                "must contain a JSON object."
-            )
-
-        return data
-
-    print("The 1.0 release contains no apps.json asset.")
-    return None
-
-
-def save_json(data):
-    with open(JSON_FILE, "w", encoding="utf-8") as file:
-        json.dump(data, file, indent=2, ensure_ascii=False)
-        file.write("\n")
-
-
-def get_info_plist_versions():
-    import plistlib
-
-    with open("LiveContainer/Info.plist", "rb") as file:
-        info = plistlib.load(file)
-
-    version = info.get("CFBundleShortVersionString")
-    build_version = info.get("CFBundleVersion")
-
-    if not isinstance(version, str) or not version:
-        raise RuntimeError(
-            "LiveContainer/Info.plist has no valid "
-            "CFBundleShortVersionString."
-        )
-
-    if not isinstance(build_version, str) or not build_version:
-        raise RuntimeError(
-            "LiveContainer/Info.plist has no valid CFBundleVersion."
-        )
-
-    return version, build_version
-
-
-def get_release():
-    if not RELEASE_TAG:
-        raise RuntimeError("RELEASE_TAG is not set.")
-
-    url = (
-        f"https://api.github.com/repos/{REPOSITORY}/releases/tags/"
-        f"{RELEASE_TAG}"
-    )
-
-    return github_api_get(url)
-
-
-def get_asset(release, filename):
-    for asset in release.get("assets", []):
-        if asset.get("name") == filename:
-            return asset
-
-    raise RuntimeError(
-        f"Asset {filename!r} was not found in release "
-        f"{release.get('tag_name')!r}."
-    )
-
-
-def release_download_url(release, filename):
-    asset = get_asset(release, filename)
-
-    return asset["browser_download_url"], asset["size"]
-
-
-def release_date(release):
-    published_at = release.get("published_at") or release.get("created_at")
-
-    if published_at:
-        return published_at
-
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def get_release_description(release):
-    if not IS_NIGHTLY:
-        return prepare_description(release.get("body") or "")
-
-    commit = COMMIT_SHA[:7] if COMMIT_SHA else "unknown"
-    message = COMMIT_MESSAGE or "No commit message available."
-
-    lines = [
-        f"Nightly build from commit {commit}.",
-        message,
-    ]
-
-    if COMMIT_SHA:
-        lines.append(
-            f"Commit: https://github.com/{REPOSITORY}/commit/{COMMIT_SHA}"
-        )
-
-    if WORKFLOW_URL:
-        lines.append(f"Workflow: {WORKFLOW_URL}")
-
-    return "\n\n".join(lines)
-
-
-def channel_map(app):
-    channels = app.get("releaseChannels")
-
-    if not isinstance(channels, list):
-        return {}
-
-    return {
-        channel.get("track"): channel
-        for channel in channels
-        if isinstance(channel, dict)
-        and isinstance(channel.get("track"), str)
-    }
-
-
-def is_current_architecture(data):
-    if not isinstance(data, dict):
-        return False
-
-    apps = data.get("apps")
-    if not isinstance(apps, list) or len(apps) != 1:
-        return False
-
-    app = apps[0]
-    if not isinstance(app, dict):
-        return False
-
-    if app.get("name") != DEFAULT_APP_NAME:
-        return False
-
-    if app.get("bundleIdentifier") != LIVE_CONTAINER_APP_ID:
-        return False
-
-    return True
-
-
-def clean_source_from_base(base, persistent):
-    data = deepcopy(base)
-
-    apps = data.get("apps")
-    if not isinstance(apps, list) or len(apps) != 1:
-        raise RuntimeError(
-            f"{JSON_FILE} must contain exactly one canonical app."
-        )
-
-    app = apps[0]
-    if not isinstance(app, dict):
-        raise RuntimeError(
-            f"{JSON_FILE} contains an invalid app object."
-        )
-
-    if app.get("name") != DEFAULT_APP_NAME:
-        raise RuntimeError(
-            f"{JSON_FILE} must name its only app {DEFAULT_APP_NAME!r}."
-        )
-
-    if app.get("bundleIdentifier") != LIVE_CONTAINER_APP_ID:
-        raise RuntimeError(
-            f"{JSON_FILE} must use {LIVE_CONTAINER_APP_ID!r}."
-        )
-
-    for key in (
-        "version",
-        "versionDate",
-        "versionDescription",
-        "downloadURL",
-        "size",
-    ):
-        app.pop(key, None)
-
-    app["versions"] = []
-    app["releaseChannels"] = [
-        {"track": track, "releases": []}
-        for track in CHANNELS
-    ]
-    data["news"] = []
-
-    if not is_current_architecture(persistent):
-        if persistent is not None:
-            print(
-                "Ignoring legacy 1.0 state because it does not use "
-                "the one-app architecture."
-            )
-        return data
-
-    previous_app = persistent["apps"][0]
-    previous_versions = previous_app.get("versions", [])
-
-    if isinstance(previous_versions, list):
-        app["versions"] = [
-            deepcopy(version)
-            for version in previous_versions
-            if isinstance(version, dict)
-        ]
-
-    previous_channels = channel_map(previous_app)
-    current_channels = channel_map(app)
-
-    for track in CHANNELS:
-        previous_channel = previous_channels.get(track, {})
-        previous_releases = previous_channel.get("releases", [])
-
-        if previous_releases and isinstance(previous_releases[0], dict):
-            current_channels[track]["releases"] = [
-                deepcopy(previous_releases[0])
-            ]
-
-    return data
-
-
-def make_version_entry(
-    version,
-    build_version,
-    date,
-    description,
-    download_url,
-    size,
-    nightly=False,
-):
-    entry = {
-        "version": version,
-        "buildVersion": build_version,
-        "date": date,
-        "localizedDescription": description,
-        "downloadURL": download_url,
-        "size": size,
-    }
-
-    if nightly:
-        entry["commit"] = COMMIT_SHA[:7]
-        entry["headline"] = COMMIT_MESSAGE
-
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+from urllib.parse import urlparse
+
+from gh_release import api, asset_for, asset_url, download
+from ipa import BUNDLE, COMBINED, PACKAGES, ROOT, STANDALONE, checksum, inspect, require, semver
+
+OUTPUT = Path("tmp/sources")
+FILES = ("apps.json", "apps_standalone.json", "apps_ss_lc.json")
+
+
+def nightly(value=None):
+    return str(value).strip().lower() != "false"
+
+
+def source_template():
+    base = json.loads((ROOT / ".github/apps.json").read_text())
+    require(len(base["apps"]) == 1 and base["apps"][0]["bundleIdentifier"] == BUNDLE, "Expected one host app")
+    app = base["apps"][0]
+    require(not base.get("news") and not app.get("versions") and not app.get("version")
+            and not any(track.get("releases") for track in app.get("releaseChannels", [])),
+            "The source template must be history-free")
+    for url in (base["website"], base["iconURL"], base["headerURL"], app["iconURL"], *app["screenshots"]):
+        require(urlparse(url).scheme == "https" and urlparse(url).hostname and "](" not in url, "Expected a raw URL")
+    return base
+
+
+def version_entry(info, repository, tag, filename, date, notes):
+    entry = dict(info, date=date, downloadURL=asset_url(repository, tag, filename))
+    heading = f"LiveContainer {info['version']}"
+    if filename == COMBINED:
+        heading += f" with SideStore {info['sideStoreVersion']}"
+    entry["localizedDescription"] = f"{heading} ({tag}).\n{notes}".strip()
     return entry
 
 
-def set_channel_release(app, track, entry):
-    channels = channel_map(app)
+def generate(base, stable, daily):
+    sources = {}
+    for filename, asset in zip(FILES, (COMBINED, STANDALONE, COMBINED)):
+        data = deepcopy(base)
+        app = data["apps"][0]
+        app.pop("releaseChannels", None)
+        if filename == "apps_ss_lc.json":
+            # The embedded reader defaults to the stable track when beta updates
+            # are disabled. This URL is explicitly the combined nightly stream.
+            data.update(name="LiveContainer + SideStore Nightly", identifier="com.livecontainer.source.combined.nightly",
+                        subtitle="Combined nightly updates from Xarber/LiveContainer27.")
+            chosen = daily[asset]
+            app["localizedDescription"] = chosen["localizedDescription"]
+        else:
+            if asset == STANDALONE:
+                data.update(name="LiveContainer Standalone", identifier="com.livecontainer.source.standalone",
+                            description="Standalone LiveContainer without bundled SideStore.")
+                app.update(name="LiveContainer", localizedDescription="Standalone LiveContainer without bundled SideStore.")
+            chosen = stable[asset]
+            tracks = [("stable", chosen), ("nightly", daily[asset])]
+            # Core Data keys AppVersion by source, bundle, version and build.
+            # A promotion of the identical build must not duplicate that key.
+            if (chosen["version"], chosen["buildVersion"]) == (daily[asset]["version"], daily[asset]["buildVersion"]):
+                tracks = tracks[:1]
+            app["releaseChannels"] = [{"track": name, "releases": [entry]} for name, entry in tracks]
+        app["versions"] = [chosen]
+        app.update(version=chosen["version"], versionDate=chosen["date"], versionDescription=chosen["localizedDescription"],
+                   downloadURL=chosen["downloadURL"], size=chosen["size"])
+        if asset == COMBINED:
+            app["sideStoreVersion"] = chosen["sideStoreVersion"]
+        sources[filename] = data
+    return sources
 
-    if track not in channels:
-        raise RuntimeError(f"Missing required release channel: {track}")
 
-    channels[track]["releases"] = [entry]
-
-
-def upsert_stable_version(app, entry):
-    versions = app.get("versions")
-    if not isinstance(versions, list):
-        versions = []
-
-    versions = [
-        version
-        for version in versions
-        if isinstance(version, dict)
-        and version.get("version") != entry["version"]
-    ]
-    versions.append(entry)
-    versions.sort(
-        key=lambda version: version.get("date", ""),
-        reverse=True,
-    )
-    app["versions"] = versions
+def published_entries(repository, release):
+    tag = release["tag_name"]
+    entries = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in PACKAGES:
+            path = Path(tmp, name)
+            asset = download(repository, release, path)
+            info = inspect(path)
+            require(tag == "nightly" or tag == info["version"], "Stable release and IPA versions differ")
+            entries[name] = version_entry(info, repository, tag, name, asset["updated_at"], "")
+    return entries
 
 
-def update_source():
-    print(f"Repository: {REPOSITORY}")
-    print(f"Release tag: {RELEASE_TAG}")
-    print(f"Nightly: {IS_NIGHTLY}")
+def change_notes(version, commit):
+    notes = ROOT / "docs" / "releases" / f"{version}.md"
+    if notes.exists():
+        return notes.read_text().strip()
+    return f"Source build of LiveContainer {version} from revision {commit[:8]}."
 
-    base = load_base_json()
-    persistent = load_persistent_json()
-    data = clean_source_from_base(base, persistent)
 
-    version, build_version = get_info_plist_versions()
-    release = get_release()
-    date = release_date(release)
-    description = get_release_description(release)
-
-    standalone_url, standalone_size = release_download_url(
-        release,
-        STANDALONE_ASSET,
-    )
-    sidestore_url, sidestore_size = release_download_url(
-        release,
-        SIDESTORE_ASSET,
-    )
-
-    standalone_entry = make_version_entry(
-        version=version,
-        build_version=build_version,
-        date=date,
-        description=description,
-        download_url=standalone_url,
-        size=standalone_size,
-        nightly=IS_NIGHTLY,
-    )
-    sidestore_entry = make_version_entry(
-        version=version,
-        build_version=build_version,
-        date=date,
-        description=description,
-        download_url=sidestore_url,
-        size=sidestore_size,
-        nightly=IS_NIGHTLY,
-    )
-
-    app = data["apps"][0]
-
-    if IS_NIGHTLY:
-        set_channel_release(app, "nightly", sidestore_entry)
-        set_channel_release(
-            app,
-            "nightly-standalone",
-            standalone_entry,
-        )
+def prepare(repo, is_nightly, commit):
+    require(re.fullmatch(r"[a-f0-9]{40}", commit), "Expected a full source revision")
+    current = {}
+    side = json.loads(Path("tmp/sidestore.json").read_text())
+    require(checksum("tmp/SideStore.ipa") == side["sha256"], "SideStore input changed after verification")
+    for name in PACKAGES:
+        current[name] = inspect(name, commit=commit, expected_side=side)
+    main = current[COMBINED]
+    version = main["version"]
+    require(version == current[STANDALONE]["version"], "Mismatched variants")
+    tag = "nightly" if is_nightly else version
+    require(os.getenv("RELEASE_TAG", tag) == tag, "Release tag mismatch")
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    notes = change_notes(version, commit)
+    description = notes.split("\n\n", 1)[-1].split("\n## ", 1)[0].strip()
+    entries = {name: version_entry(info, repo, tag, name, now, description if name == COMBINED else
+                                  "Standalone build. SideStore authentication changes apply to the combined IPA only.")
+               for name, info in current.items()}
+    if is_nightly:
+        releases = api(repo, "releases?per_page=100")
+        valid = [r for r in releases if not r["prerelease"] and not r["draft"]
+                 and re.fullmatch(r"\d+\.\d+\.\d+", r["tag_name"])]
+        require(valid, "No published stable app release. The 1.0 metadata release is never a fallback.")
+        stable = published_entries(repo, max(valid, key=lambda r: semver(r["tag_name"])))
+        daily = entries
     else:
-        upsert_stable_version(app, sidestore_entry)
-        set_channel_release(app, "stable", sidestore_entry)
-        set_channel_release(
-            app,
-            "stable-standalone",
-            standalone_entry,
-        )
-
-    #! DELETE THIS TO RESTORE RELEASECHANNELS
-    app.pop("releaseChannels", None)
-
-    save_json(data)
-
-    print()
-    print("AltStore source updated successfully.")
-    print(f"Version: {version} ({build_version})")
-    print(f"Release: {RELEASE_TAG}")
-    print(f"Track: {'nightly' if IS_NIGHTLY else 'stable'}")
-    print(f"LiveContainer IPA: {standalone_url}")
-    print(f"SideStore IPA: {sidestore_url}")
+        stable = entries
+        daily = published_entries(repo, api(repo, "releases/tags/nightly"))
+        require(semver(version) >= semver(daily[COMBINED]["version"]), "Stable release would downgrade the nightly")
+    sources = generate(source_template(), stable, daily)
+    OUTPUT.mkdir(exist_ok=True, parents=True)
+    for name, source in sources.items():
+        (OUTPUT / name).write_text(json.dumps(source, indent=2, ensure_ascii=False) + "\n")
+    receipt = dict(repository=repo, tag=tag, commit=commit, generated=now, packages=current,
+                   sideStore=side, workflow=os.getenv("WORKFLOW_URL", ""))
+    Path("tmp/receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    body = (f"{notes}\n\n## Build details\n\nLiveContainer {version} ({commit})\n\n"
+            f"SideStore {side['version']}\n\n{side['run']}\n\n{receipt['workflow']}\n\n"
+            "## SHA-256\n\n" + "".join(f"- {name}  {item['sha256']}\n" for name, item in current.items()))
+    Path("tmp/release.md").write_text(body)
+    print(f"Prepared {tag} version {version} with SideStore {side['version']}")
 
 
-def main():
-    try:
-        update_source()
-    except Exception as error:
-        print(f"ERROR: {error}")
-        raise
+def verify(repo, metadata):
+    receipt = json.loads(Path("tmp/receipt.json").read_text())
+    require(receipt["repository"] == repo, "Repository changed")
+    release = api(repo, "releases/tags/" + ("1.0" if metadata else receipt["tag"]))
+    for name in FILES if metadata else PACKAGES:
+        asset = asset_for(release, name)
+        file = OUTPUT / name if metadata else Path(name)
+        digest = checksum(file)
+        if not metadata:
+            require(digest == receipt["packages"][name]["sha256"], "Package changed after validation")
+        require(asset["digest"] == "sha256:" + digest and asset["size"] == file.stat().st_size,
+                f"Published file differs from reviewed file: {name}")
+        print(f"Verified published {name} SHA-256 {digest}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repository", required=True)
+    parser.add_argument("--verify", choices=["packages", "sources"])
+    args = parser.parse_args()
+    if args.verify:
+        verify(args.repository, args.verify == "sources")
+    else:
+        prepare(args.repository, nightly(os.getenv("IS_NIGHTLY")), os.environ["COMMIT_SHA"])

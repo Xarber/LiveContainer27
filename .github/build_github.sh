@@ -1,50 +1,23 @@
-# copy lc
-wget https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify
+#!/bin/bash
+set -euo pipefail
+: "${archive_path:?}" "${scheme:?}"
+export PYTHONDONTWRITEBYTECODE=1
+
+# Only accept the packaging tool reviewed for this pipeline.
+curl -fsSL --proto '=https' --retry 2 -o dylibify https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify
+echo "6d23f6a2fc4d8442f87caa1161aebe6ecaafd0e8c41ce205da007efb04fc82c7  dylibify" | shasum -a 256 -c -
 chmod +x dylibify
-brew install ldid
+command -v ldid >/dev/null || brew install ldid
 
-# move lc to working folder
-mv "$archive_path.xcarchive/Products/Applications" Payload
-
-# temporarily move sidestore support framrwork to tmp before zip
 mkdir tmp
-mv Payload/LiveContainer.app/Frameworks/SideStoreSupport.framework ./tmp
-
-zip -r "$scheme.ipa" "Payload" -x "._*" -x ".DS_Store" -x "__MACOSX"
-
-mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
-
-# put sidestore related keys into Info.plist and settings bundle
-/usr/libexec/PlistBuddy -c 'Add :ALTAppGroups array' ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c 'Add :ALTAppGroups: string group.com.SideStore.SideStore' ./Payload/LiveContainer.app/Info.plist
-
-/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1 dict" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLName string com.kdt.livecontainer.sidestoreurlscheme" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes array" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes:0 string sidestore" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:2 dict" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:2:CFBundleURLName string com.kdt.livecontainer.sidestorebackupurlscheme" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:2:CFBundleURLSchemes array" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:2:CFBundleURLSchemes:0 string sidestore-com.kdt.livecontainer" ./Payload/LiveContainer.app/Info.plist
-
-/usr/libexec/PlistBuddy -c "Add :INIntentsSupported array" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :INIntentsSupported:0 string RefreshAllIntent" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :INIntentsSupported:1 string ViewAppIntent" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :NSUserActivityTypes array" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :NSUserActivityTypes:0 string RefreshAllIntent" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :NSUserActivityTypes:1 string ViewAppIntent" ./Payload/LiveContainer.app/Info.plist
-
-/usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:Type string PSToggleSwitchSpecifier" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
-/usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:Title string Open SideStore" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
-/usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:Key string LCOpenSideStore" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
-/usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
-
-# download SideStore
-cd tmp
-wget https://github.com/Xarber/SideStore27/releases/download/nightly/SideStore.ipa || exit 1
-shasum -a 256 SideStore.ipa || exit 1
-unzip SideStore.ipa || exit 1
-cd ..
+python3 .github/gh_release.py tmp "$@"
+unzip -q tmp/SideStore.ipa -d tmp
+mv "$archive_path.xcarchive/Products/Applications" Payload
+host=Payload/LiveContainer.app
+mv "$host/Frameworks/SideStoreSupport.framework" tmp/
+zip -qr "$scheme.ipa" Payload -x '*/._*' '*/.DS_Store' '__MACOSX/*'
+mv tmp/SideStoreSupport.framework "$host/Frameworks/"
+python3 .github/configure_combined.py "$host"
 
 # SideStore
 mv ./tmp/Payload/SideStore.app ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework
@@ -67,11 +40,6 @@ mv ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/PlugIns/AltWidg
 /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable LiveWidgetExtension"  ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/Info.plist
 mv ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/AltWidgetExtension ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension
 
-# Sign
-rm -r .zsign_cache
-find payloadlc/Payload -type d -name "_CodeSignature" -exec rm -r {} +
-
-ldid -S.github/sidelc/LiveWidgetExtension_adhoc.xml ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension
-
-# package
-zip -r "$scheme+SideStore.ipa" "Payload" -x "._*" -x ".DS_Store" -x "__MACOSX"
+# Only the moved widget has a new identifier and needs new entitlements.
+ldid -S.github/sidelc/LiveWidgetExtension_adhoc.xml "$host/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension"
+zip -qr "$scheme+SideStore.ipa" Payload -x '*/._*' '*/.DS_Store' '__MACOSX/*'

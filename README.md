@@ -30,8 +30,14 @@ Crowdin Project: [![Crowdin](https://badges.crowdin.net/livecontainer/localized.
 
 If you encounter any issue please [read our FAQ here](https://livecontainer.github.io/docs/faq)
 
-### LiveContainer+SideStore with X-Code 27
-<a href="https://altdirect.app/?url=https://github.com/Xarber/LiveContainer27/releases/download/1.0/apps.json" target="_blank">
+### LiveContainer + SideStore with Xcode 27
+
+[Combined nightly IPA](https://github.com/Xarber/LiveContainer27/releases/download/nightly/LiveContainer%2BSideStore.ipa) · [Combined nightly source](https://github.com/Xarber/LiveContainer27/releases/download/1.0/apps_ss_lc.json) · [Standalone source](https://github.com/Xarber/LiveContainer27/releases/download/1.0/apps_standalone.json)
+
+To update in place, keep the same signing team and bundle identifier. Keep app extensions and leave your existing installation in place. [Authentication and update notes](docs/releases/3.8.17.md).
+
+The buttons below use the general source and latest stable download.
+<a href="https://altdirect.app/?url=https%3A%2F%2Fgithub.com%2FXarber%2FLiveContainer27%2Freleases%2Fdownload%2F1.0%2Fapps.json" target="_blank">
    <img src="https://raw.githubusercontent.com/StikStore/altdirect/refs/heads/main/assets/png/AltSource_Blue.png" alt="Add AltSource" width="200"/>
 </a>
 <a href="https://github.com/Xarber/LiveContainer27/releases/latest/download/LiveContainer%2BSideStore.ipa" target="_blank">

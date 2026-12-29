@@ -1,0 +1,19 @@
+name: LiveContainer distribution checks
+on:
+  pull_request:
+    branches: [testing, beta, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: distribution-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: npm install --prefix "$RUNNER_TEMP/validation" --ignore-scripts ajv@8.18.0
+      - run: NODE_PATH="$RUNNER_TEMP/validation/node_modules" node scripts/validate-uads.cjs
+      - run: python3 -B scripts/test-release.py
+      - run: bash -n .github/build_github.sh

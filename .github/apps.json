@@ -13,7 +13,7 @@
       "bundleIdentifier": "com.kdt.livecontainer",
       "developerName": "LiveContainer Team",
       "subtitle": "Run iOS apps without actually installing them!",
-      "localizedDescription": "The default build includes SideStore support. Standalone LiveContainer builds are available through the standalone release channels.",
+      "localizedDescription": "LiveContainer with SideStore. Stable and nightly builds share this source. Standalone builds have a separate source to preserve the app identifier.",
       "iconURL": "https://raw.githubusercontent.com/Xarber/LiveContainer27/main/screenshots/AppIcon1024.png",
       "tintColor": "#0784FC",
       "category": "utilities",
@@ -73,14 +73,6 @@
         },
         {
           "track": "nightly",
-          "releases": []
-        },
-        {
-          "track": "stable-standalone",
-          "releases": []
-        },
-        {
-          "track": "nightly-standalone",
           "releases": []
         }
       ]

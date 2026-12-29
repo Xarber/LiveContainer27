@@ -1,0 +1,107 @@
+{
+  "manifestVersion": 1,
+  "uadsVersion": "sections-0-52",
+  "project": {
+    "name": "LiveContainer27",
+    "repository": "Xarber/LiveContainer27",
+    "profiles": [
+      "mobile-app"
+    ],
+    "framework": "SwiftUI, UIKit and Objective-C",
+    "platforms": [
+      "iOS",
+      "iPadOS"
+    ],
+    "hosting": "Native app with GitHub Releases and optional X-Center Anisette"
+  },
+  "features": {
+    "guestContainers": "Implemented",
+    "sideStore": "Implemented",
+    "altSource": "Implemented",
+    "ideasUI": "Pending"
+  },
+  "distribution": [
+    "GitHub Releases",
+    "AltSource"
+  ],
+  "quality": [
+    "scripts/test-release.py",
+    "scripts/validate-uads.cjs",
+    "docs/TESTING.md"
+  ],
+  "requirements": [
+    {
+      "id": "UADS-PLAT-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": "LiveContainer/Info.plist"
+    },
+    {
+      "id": "UADS-AUTH-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": "docs/SECURITY.md"
+    },
+    {
+      "id": "UADS-DATA-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": "config/ipa-identity.json"
+    },
+    {
+      "id": "UADS-QA-001",
+      "status": "Passed",
+      "applicability": "Required",
+      "evidence": "scripts/test-release.py"
+    },
+    {
+      "id": "UADS-CI-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": ".github/workflows/build.yml"
+    },
+    {
+      "id": "UADS-SEC-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": ".github/gh_release.py"
+    },
+    {
+      "id": "UADS-REL-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": ".github/ipa.py"
+    },
+    {
+      "id": "UADS-DIST-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": ".github/update_json.py"
+    },
+    {
+      "id": "UADS-UI-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": "docs/features/app-library.md"
+    },
+    {
+      "id": "UADS-DOC-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": "docs/INDEX.md"
+    },
+    {
+      "id": "UADS-DEV-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": "docs/IDEAS.json"
+    },
+    {
+      "id": "UADS-OPS-001",
+      "status": "Pending",
+      "applicability": "Required",
+      "evidence": "config/performance-budgets.json"
+    }
+  ],
+  "exceptions": []
+}

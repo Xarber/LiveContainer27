@@ -1,0 +1,13 @@
+{
+  "branch": "main",
+  "workflow": ".github/workflows/build.yml",
+  "versionSource": "LiveContainer/Info.plist",
+  "channel": "nightly",
+  "sideStore": {
+    "repository": "Xarber/SideStore27",
+    "minimumCommit": "b4d300481bffa3328eb1dd8c7fc93543ecbd4027"
+  },
+  "assets": ["LiveContainer.ipa", "LiveContainer+SideStore.ipa"],
+  "metadataTag": "1.0",
+  "sources": ["apps.json", "apps_standalone.json", "apps_ss_lc.json"]
+}

@@ -1,0 +1,15 @@
+{
+  "baseline": "4adfe191171ba36506e7912db8111471ca73b842",
+  "run": 51063273363,
+  "version": "3.8.16",
+  "container": "752B6522-37A4-404B-B0C6-8A37556C9F72",
+  "appGroups": ["group.com.SideStore.SideStore"],
+  "entitlementsSHA256": {
+    "com.kdt.livecontainer": "222a38669a9b8e38e1d638a928742ae33bd75c1cdf2e893f2e78d9cb35592425",
+    "com.kdt.livecontainer.LiveProcess": "f7a938bd599331d82c2dd13dbbaec19c0ec5c497a04afc7b1a1b40033c892556",
+    "com.kdt.livecontainer.ShareExtension": "a7448f8e12135c2eac2e6dd88e0e1c4c5bd7a8419f004e18aff26b71daf299ba",
+    "com.kdt.livecontainer.LaunchAppExtension": "a7448f8e12135c2eac2e6dd88e0e1c4c5bd7a8419f004e18aff26b71daf299ba",
+    "com.kdt.livecontainer.LiveWidget": "831b5205ba729d8d2599991eb02a3675e529710eb5d916b1dcdfba5c53f0786e",
+    "com.SideStore.SideStore": "97704a8960b4facceef54397a08fb5d0a456247c3627359215aa2a27df22656c"
+  }
+}

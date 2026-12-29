@@ -1,0 +1,5 @@
+{
+  "unit": "ms",
+  "targets": {"libraryWarmOpenP95": 500, "signInCancellationFeedback": 500, "coldStartP95": 3500},
+  "measurement": "Time 20 launches and 20 warmed interactions on an iPhone. Exclude network delay from cancellation feedback. Physical measurements pending."
+}
