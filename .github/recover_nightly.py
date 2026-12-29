@@ -78,10 +78,12 @@ def verify_packages(revision, pins, side, directory):
 
 
 def get_file(repo, path, output, size):
+    # The Actions archive API redirects to a ZIP but rejects the release-asset media type.
+    accept = "application/vnd.github+json" if path.startswith("actions/artifacts/") else "application/octet-stream"
     auth = 'header = "Authorization: Bearer ' + os.environ["GITHUB_TOKEN"] + '"\n'
     subprocess.run(["curl", "--silent", "--show-error", "--fail", "--location", "--proto", "=https",
                     "--max-time", "180", "--max-filesize", str(size), "--config", "-",
-                    "-H", "Accept: application/octet-stream", "-o", str(output),
+                    "-H", "Accept: " + accept, "-o", str(output),
                     f"https://api.github.com/repos/{repo}/{path}"], input=auth.encode(), check=True)
 
 

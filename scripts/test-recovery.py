@@ -52,6 +52,18 @@ class RecoveryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     recovery.validate_history(SHA, "b" * 40)
 
+    def test_download_accepts_match_the_github_endpoint(self):
+        for endpoint, media in (("actions/artifacts/3/zip", "application/vnd.github+json"),
+                                ("releases/assets/4", "application/octet-stream")):
+            with self.subTest(endpoint=endpoint), patch.object(recovery.subprocess, "run") as curl, \
+                    patch.dict("os.environ", {"GITHUB_TOKEN": "fixture-only"}):
+                recovery.get_file("owner/name", endpoint, "receipt", 4096)
+                args = curl.call_args.args[0]
+                self.assertEqual(args[args.index("-H") + 1], "Accept: " + media)
+                self.assertEqual(args[-1], "https://api.github.com/repos/owner/name/" + endpoint)
+                self.assertNotIn("fixture-only", " ".join(args))
+                self.assertTrue(curl.call_args.kwargs["check"])
+
     def test_dispatch_requires_matching_validation(self):
         with tempfile.TemporaryDirectory() as work, patch.object(recovery, "api") as api, \
                 patch.object(recovery, "get_file"), patch.object(recovery, "Path") as path:
